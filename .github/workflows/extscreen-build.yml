@@ -34,12 +34,39 @@ jobs:
           [ -z "$TAG" ] && TAG="$LATEST"
           echo "官方最新: $LATEST | 上次构建: $LAST | 本次: $TAG"
           if [ -z "$TAG" ]; then echo "获取官方版本失败"; exit 1; fi
+          # 冻结开关：extscreen/HOLD 存在时，定时/自动触发直接跳过（不再每天尝试构建打不上的补丁）
+          # 手动 Run workflow 或填了 tag 仍可强制构建
+          if [ -z "$ORIG" ] && [ -f extscreen/HOLD ]; then
+            echo "已冻结自动跟进：$(head -1 extscreen/HOLD) → 跳过"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$ORIG" ] && [ "$TAG" = "$LAST" ]; then
             echo "无新版本，跳过"; echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: 仓库心跳（防 60 天无活动自动禁用定时任务）
+        if: steps.check.outputs.skip == 'true'
+        run: |
+          set -e
+          TODAY=$(date -u +%F)
+          LAST=$(cat extscreen/heartbeat 2>/dev/null || echo "1970-01-01")
+          AGE=$(( ( $(date -u -d "$TODAY" +%s) - $(date -u -d "$LAST" +%s) ) / 86400 ))
+          if [ "$AGE" -lt 30 ]; then
+            echo "距上次心跳 ${AGE} 天（阈值 30 天），本次跳过"
+            exit 0
+          fi
+          echo "$TODAY" > extscreen/heartbeat
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add extscreen/heartbeat
+          git commit -m "chore: 仓库心跳 ${TODAY}（防定时任务 60 天自动禁用）"
+          git pull --rebase --autostash || true
+          git push
 
       - name: 检出官方源码
         if: steps.check.outputs.skip != 'true'
