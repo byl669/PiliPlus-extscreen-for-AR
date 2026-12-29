@@ -83,6 +83,16 @@ jobs:
           set -e
           git apply --3way ../extscreen/0001-extscreen-core.patch || git apply ../extscreen/0001-extscreen-core.patch
           cp -R ../extscreen/new-files/. .
+          # WBI key 缓存修复（上游 main 55acfd4 + 8783e7b，#3826/#3889）：
+          # 2.1.6.2 基线不含该修复，不修会导致当日视频大面积加载失败；
+          # 上游已把修复合入后（含 _future = null），此处自动跳过，升级无需手工处理。
+          if grep -q "_future = null" lib/utils/wbi_sign.dart; then
+            echo "  wbi 修复已包含（上游已修）→ 跳过"
+          else
+            git apply ../extscreen/0002-wbi-sign-cache-fix.patch
+            grep -q "_future = null" lib/utils/wbi_sign.dart
+            echo "  ok: 已套用 WBI key 缓存修复"
+          fi
           mkdir -p third_party
           curl -fsSL "https://raw.githubusercontent.com/${{ github.repository }}/main/extscreen/media_kit.tar.gz" -o /tmp/mk.tar.gz
           echo "$(cat ../extscreen/media_kit.sha256)  /tmp/mk.tar.gz" | sha256sum -c -
